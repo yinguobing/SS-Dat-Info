@@ -21,6 +21,7 @@ struct Entry {
     uint8_t playerCurrent[104];
     uint32_t argument2Readable;
     uint32_t playerReadable;
+    uint32_t frameCount;
 };
 #pragma pack(pop)
 
@@ -54,6 +55,7 @@ static void OnEntry(SafetyHookContext& ctx) {
                    SafeCopy(e.argument4 - 0x1AC, e.playerPrevious, sizeof e.playerPrevious);
     const bool b = SafeCopy(player + 0x1AC, e.playerCurrent, sizeof e.playerCurrent);
     e.playerReadable = a && b;
+    e.frameCount = g_state ? g_state->frame_count : 0;
     DWORD written = 0;
     WriteFile(g_file, &e, sizeof e, &written, nullptr);
 }
@@ -83,6 +85,7 @@ static void OnAfterUpdate(SafetyHookContext& ctx) {
                    SafeCopy(pointArray + sizeof e.playerPrevious,
                             e.playerCurrent, sizeof e.playerCurrent);
     e.playerReadable = a && b;
+    e.frameCount = g_state ? g_state->frame_count : 0;
     DWORD written = 0;
     WriteFile(g_file, &e, sizeof e, &written, nullptr);
 }
