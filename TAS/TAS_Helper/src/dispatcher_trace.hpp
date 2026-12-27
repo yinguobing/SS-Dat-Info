@@ -179,6 +179,7 @@ struct ControllerEntry {
     float accum64;
     float accum68;
     int32_t targetTrickId;
+    uint32_t inputFlags;
 };
 #pragma pack(pop)
 
@@ -202,6 +203,7 @@ static void OnControllerUpdate(SafetyHookContext& ctx) {
     SafeCopy(e.controller + 0x64, &e.accum64, sizeof e.accum64);
     SafeCopy(e.controller + 0x68, &e.accum68, sizeof e.accum68);
     e.targetTrickId = (int32_t)SafeRead32(e.controller + 0x6c);
+    e.inputFlags = SafeRead32(e.inputObject + 4);
     DWORD written = 0;
     WriteFile(g_ctrlFile, &e, sizeof e, &written, nullptr);
 }
