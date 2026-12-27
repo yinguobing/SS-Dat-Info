@@ -50,6 +50,9 @@ inline HANDLE g_requestFile = INVALID_HANDLE_VALUE;
 inline uint32_t g_tick = 0;
 inline uint32_t g_blendTick = 0;
 inline uint32_t g_requestTick = 0;
+inline uint32_t g_tumbleTick = 0;
+inline SafetyHookMid g_tumbleHook{};
+inline HANDLE g_tumbleFile = INVALID_HANDLE_VALUE;
 inline TasSharedState* g_state = nullptr;
 
 #pragma pack(push, 1)
@@ -82,6 +85,39 @@ struct RequestEntry {
     float blendElapsed;
 };
 #pragma pack(pop)
+
+#pragma pack(push, 1)
+struct TumbleEntry {
+    uint32_t tick;
+    uint32_t frameCount;
+    uint32_t thisPtr;
+    uint32_t stack1;
+    uint32_t stack2;
+    uint32_t stack3;
+    int32_t stack1At84;
+    int32_t stack2At84;
+    int32_t stack3At84;
+};
+#pragma pack(pop)
+
+static void OnTumbleEnter(SafetyHookContext& ctx) {
+    if (g_tumbleFile == INVALID_HANDLE_VALUE) return;
+    uint32_t args[3] = {};
+    __try {
+        auto* stack = reinterpret_cast<uint32_t*>((uintptr_t)ctx.esp);
+        args[0] = stack[1]; args[1] = stack[2]; args[2] = stack[3];
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return; }
+    TumbleEntry e{};
+    e.tick = g_tumbleTick++;
+    e.frameCount = g_state ? g_state->frame_count : 0;
+    e.thisPtr = (uint32_t)ctx.ecx;
+    e.stack1 = args[0]; e.stack2 = args[1]; e.stack3 = args[2];
+    e.stack1At84 = (int32_t)SafeRead32(args[0] + 0x84);
+    e.stack2At84 = (int32_t)SafeRead32(args[1] + 0x84);
+    e.stack3At84 = (int32_t)SafeRead32(args[2] + 0x84);
+    DWORD written = 0;
+    WriteFile(g_tumbleFile, &e, sizeof e, &written, nullptr);
+}
 
 static void OnAnimationRequest(SafetyHookContext& ctx) {
     if (g_requestFile == INVALID_HANDLE_VALUE) return;
@@ -267,6 +303,21 @@ inline bool Install(GameAddresses& addr, TasSharedState* state) {
                             sizeof(RequestEntry)));
         }
     }
+    wchar_t tumblePath[1024] = {};
+    if (GetEnvironmentVariableW(L"SSB_TAS_TUMBLE_TRACE", tumblePath, 1024) != 0) {
+        g_tumbleFile = CreateFileW(tumblePath, GENERIC_WRITE, FILE_SHARE_READ, nullptr,
+                                   CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (g_tumbleFile != INVALID_HANDLE_VALUE) {
+            const char magic[8] = {'S', 'S', 'B', 'T', 'U', 'M', '0', '1'};
+            const uint32_t size = sizeof(TumbleEntry);
+            WriteFile(g_tumbleFile, magic, 8, &ignored, nullptr);
+            WriteFile(g_tumbleFile, &size, 4, &ignored, nullptr);
+            g_tumbleHook = CreateMidHook<OnTumbleEnter>((uint8_t*)addr.sg + 0x8A020);
+            Log(std::format("Tumble trace: hook {:p} = {}, record {}",
+                            (void*)((uint8_t*)addr.sg + 0x8A020), (bool)g_tumbleHook,
+                            sizeof(TumbleEntry)));
+        }
+    }
     Log(std::format("Dispatcher trace: post-Update hook {:p} = {}, record {}", (void*)((uint8_t*)addr.sg + 0x8D8C7), (bool)g_hook, sizeof(Entry)));
     return true;
 }
@@ -275,6 +326,11 @@ inline void Uninstall() {
     g_hook = {};
     g_blendHook = {};
     g_requestHook = {};
+    g_tumbleHook = {};
+    if (g_tumbleFile != INVALID_HANDLE_VALUE) {
+        CloseHandle(g_tumbleFile);
+        g_tumbleFile = INVALID_HANDLE_VALUE;
+    }
     if (g_requestFile != INVALID_HANDLE_VALUE) {
         CloseHandle(g_requestFile);
         g_requestFile = INVALID_HANDLE_VALUE;
