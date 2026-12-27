@@ -41,6 +41,8 @@ struct Entry {
     int32_t tumbleSeq;
     float tumbleU;
     uint32_t tumbleFlag;
+    float stanceU;
+    uint32_t stanceFlag;
 };
 #pragma pack(pop)
 
@@ -260,6 +262,13 @@ static void OnAfterUpdate(SafetyHookContext& ctx) {
             e.tumbleSeq = (int32_t)SafeRead32(tumble + 8);
             SafeCopy(tumble + 4, &e.tumbleU, sizeof e.tumbleU);
             e.tumbleFlag = SafeRead32(tumble + 0x14) & 0xff;
+        }
+    }
+    if (e.currentState == 9) {
+        const uint32_t stance = SafeRead32(e.contextThis + 0x178 + 9 * 4);
+        if (stance >= 0x10000) {
+            SafeCopy(stance + 4, &e.stanceU, sizeof e.stanceU);
+            e.stanceFlag = SafeRead32(stance + 0x14) & 0xff;
         }
     }
     e.frameCount = g_state ? g_state->frame_count : 0;
