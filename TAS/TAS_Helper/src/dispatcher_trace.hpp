@@ -187,9 +187,11 @@ inline bool Install(GameAddresses& addr, TasSharedState* state) {
             const uint32_t blendSize = sizeof(BlendEntry);
             WriteFile(g_blendFile, blendMagic, 8, &ignored, nullptr);
             WriteFile(g_blendFile, &blendSize, 4, &ignored, nullptr);
-            g_blendHook = CreateMidHook<OnBlendPose>((uint8_t*)addr.sg + 0x8D7EC);
+            // After the transition branch has written its Pose and advanced
+            // blendElapsed, before the next state's virtual call.
+            g_blendHook = CreateMidHook<OnBlendPose>((uint8_t*)addr.sg + 0x8D852);
             Log(std::format("Blend trace: hook {:p} = {}, record {}",
-                            (void*)((uint8_t*)addr.sg + 0x8D7EC), (bool)g_blendHook,
+                            (void*)((uint8_t*)addr.sg + 0x8D852), (bool)g_blendHook,
                             sizeof(BlendEntry)));
         }
     }
