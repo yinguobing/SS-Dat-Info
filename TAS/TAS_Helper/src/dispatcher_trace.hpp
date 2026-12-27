@@ -205,7 +205,7 @@ static void OnControllerUpdate(SafetyHookContext& ctx) {
     SafeCopy(e.controller + 0x68, &e.accum68, sizeof e.accum68);
     e.targetTrickId = (int32_t)SafeRead32(e.controller + 0x6c);
     e.inputFlags = SafeRead32(e.inputObject + 4);
-    heldkeys::g_grabObserved = (uint8_t)((e.inputFlags >> 24) & 1);
+    heldkeys::g_grabObserved = (uint8_t)(((e.inputFlags >> 24) | (e.inputFlags >> 16)) & 1);
     DWORD written = 0;
     WriteFile(g_ctrlFile, &e, sizeof e, &written, nullptr);
 }
