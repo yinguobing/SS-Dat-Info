@@ -69,6 +69,9 @@ inline HANDLE g_tumbleFile = INVALID_HANDLE_VALUE;
 inline uint32_t g_downTick = 0;
 inline SafetyHookMid g_downHook{};
 inline HANDLE g_downFile = INVALID_HANDLE_VALUE;
+inline uint32_t g_pushTick = 0;
+inline SafetyHookMid g_pushHook{};
+inline HANDLE g_pushFile = INVALID_HANDLE_VALUE;
 inline TasSharedState* g_state = nullptr;
 
 #pragma pack(push, 1)
@@ -135,6 +138,38 @@ struct DownEntry {
     uint32_t downFlag;
 };
 #pragma pack(pop)
+
+#pragma pack(push, 1)
+struct PushEntry {
+    uint32_t tick;
+    uint32_t frameCount;
+    uint32_t thisPtr;
+    uint32_t stack1;
+    uint32_t stack2;
+    float input64;
+    float input68;
+    uint32_t flipped;
+};
+#pragma pack(pop)
+
+static void OnPushEnter(SafetyHookContext& ctx) {
+    if (g_pushFile == INVALID_HANDLE_VALUE) return;
+    uint32_t a[2] = {};
+    __try {
+        auto* stack = reinterpret_cast<uint32_t*>((uintptr_t)ctx.esp);
+        a[0] = stack[1]; a[1] = stack[2];
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return; }
+    PushEntry e{};
+    e.tick = g_pushTick++;
+    e.frameCount = g_state ? g_state->frame_count : 0;
+    e.thisPtr = (uint32_t)ctx.ecx;
+    e.stack1 = a[0]; e.stack2 = a[1];
+    SafeCopy(a[1] + 0x64, &e.input64, sizeof e.input64);
+    SafeCopy(a[1] + 0x68, &e.input68, sizeof e.input68);
+    e.flipped = SafeRead32(a[1] + 0x39) & 0xff;
+    DWORD written = 0;
+    WriteFile(g_pushFile, &e, sizeof e, &written, nullptr);
+}
 
 static void OnDownUpdate(SafetyHookContext& ctx) {
     if (g_downFile == INVALID_HANDLE_VALUE) return;
@@ -433,6 +468,21 @@ inline bool Install(GameAddresses& addr, TasSharedState* state) {
                             sizeof(DownEntry)));
         }
     }
+    wchar_t pushPath[1024] = {};
+    if (GetEnvironmentVariableW(L"SSB_TAS_PUSH_TRACE", pushPath, 1024) != 0) {
+        g_pushFile = CreateFileW(pushPath, GENERIC_WRITE, FILE_SHARE_READ, nullptr,
+                                 CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (g_pushFile != INVALID_HANDLE_VALUE) {
+            const char magic[8] = {'S', 'S', 'B', 'P', 'S', 'H', '0', '1'};
+            const uint32_t size = sizeof(PushEntry);
+            WriteFile(g_pushFile, magic, 8, &ignored, nullptr);
+            WriteFile(g_pushFile, &size, 4, &ignored, nullptr);
+            g_pushHook = CreateMidHook<OnPushEnter>((uint8_t*)addr.sg + 0x8B280);
+            Log(std::format("Push trace: hook {:p} = {}, record {}",
+                            (void*)((uint8_t*)addr.sg + 0x8B280), (bool)g_pushHook,
+                            sizeof(PushEntry)));
+        }
+    }
     Log(std::format("Dispatcher trace: post-Update hook {:p} = {}, record {}", (void*)((uint8_t*)addr.sg + 0x8D8C7), (bool)g_hook, sizeof(Entry)));
     return true;
 }
@@ -450,6 +500,11 @@ inline void Uninstall() {
     if (g_downFile != INVALID_HANDLE_VALUE) {
         CloseHandle(g_downFile);
         g_downFile = INVALID_HANDLE_VALUE;
+    }
+    g_pushHook = {};
+    if (g_pushFile != INVALID_HANDLE_VALUE) {
+        CloseHandle(g_pushFile);
+        g_pushFile = INVALID_HANDLE_VALUE;
     }
     if (g_requestFile != INVALID_HANDLE_VALUE) {
         CloseHandle(g_requestFile);
