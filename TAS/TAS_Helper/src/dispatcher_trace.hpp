@@ -34,6 +34,10 @@ struct Entry {
     uint32_t blendFlag;
     float blendElapsed;
     uint32_t flipped;
+    uint32_t landingLanded;
+    float landingU;
+    float landingTurn;
+    float landingTargetU;
 };
 #pragma pack(pop)
 
@@ -156,6 +160,15 @@ static void OnAfterUpdate(SafetyHookContext& ctx) {
     e.blendFlag = SafeRead32(e.contextThis + 0x1ac) & 0xff;
     e.flipped = SafeRead32(e.contextThis + 0x284) & 0xff;
     SafeCopy(e.contextThis + 0x1bc, &e.blendElapsed, sizeof e.blendElapsed);
+    if (e.currentState == 8) {
+        const uint32_t landing = SafeRead32(e.contextThis + 0x178 + 8 * 4);
+        if (landing >= 0x10000) {
+            e.landingLanded = SafeRead32(landing + 4) & 0xff;
+            SafeCopy(landing + 8, &e.landingU, sizeof e.landingU);
+            SafeCopy(landing + 0xc, &e.landingTurn, sizeof e.landingTurn);
+            SafeCopy(landing + 0x14, &e.landingTargetU, sizeof e.landingTargetU);
+        }
+    }
     e.frameCount = g_state ? g_state->frame_count : 0;
     DWORD written = 0;
     WriteFile(g_file, &e, sizeof e, &written, nullptr);
