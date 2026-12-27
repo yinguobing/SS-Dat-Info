@@ -38,9 +38,46 @@ struct Entry {
 #pragma pack(pop)
 
 inline SafetyHookMid g_hook{};
+inline SafetyHookMid g_blendHook{};
 inline HANDLE g_file = INVALID_HANDLE_VALUE;
+inline HANDLE g_blendFile = INVALID_HANDLE_VALUE;
 inline uint32_t g_tick = 0;
+inline uint32_t g_blendTick = 0;
 inline TasSharedState* g_state = nullptr;
+
+#pragma pack(push, 1)
+struct BlendEntry {
+    uint32_t tick;
+    uint32_t frameCount;
+    uint32_t contextThis;
+    uint32_t currentState;
+    uint32_t fromState;
+    uint32_t toState;
+    uint32_t blendFlag;
+    float blendElapsed;
+    uint32_t flipped;
+    uint8_t pose[104];
+};
+#pragma pack(pop)
+
+static void OnBlendPose(SafetyHookContext& ctx) {
+    if (g_blendFile == INVALID_HANDLE_VALUE) return;
+    const uint32_t anim = (uint32_t)ctx.ebp;
+    const uint32_t outPose = SafeRead32((uint32_t)ctx.esp + 0x48);
+    BlendEntry e{};
+    e.tick = g_blendTick++;
+    e.frameCount = g_state ? g_state->frame_count : 0;
+    e.contextThis = anim;
+    e.currentState = SafeRead32(anim + 0x1b0);
+    e.fromState = SafeRead32(anim + 0x1b4);
+    e.toState = SafeRead32(anim + 0x1b8);
+    e.blendFlag = SafeRead32(anim + 0x1ac) & 0xff;
+    SafeCopy(anim + 0x1bc, &e.blendElapsed, sizeof e.blendElapsed);
+    e.flipped = SafeRead32(anim + 0x284) & 0xff;
+    SafeCopy(outPose, e.pose, sizeof e.pose);
+    DWORD written = 0;
+    WriteFile(g_blendFile, &e, sizeof e, &written, nullptr);
+}
 
 static void OnEntry(SafetyHookContext& ctx) {
     if (g_file == INVALID_HANDLE_VALUE) return;
@@ -141,12 +178,32 @@ inline bool Install(GameAddresses& addr, TasSharedState* state) {
     WriteFile(g_file, &size, 4, &ignored, nullptr);
     g_state = state;
     g_hook = CreateMidHook<OnAfterUpdate>((uint8_t*)addr.sg + 0x8D8C7);
+    wchar_t blendPath[1024] = {};
+    if (GetEnvironmentVariableW(L"SSB_TAS_BLEND_TRACE", blendPath, 1024) != 0) {
+        g_blendFile = CreateFileW(blendPath, GENERIC_WRITE, FILE_SHARE_READ, nullptr,
+                                  CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (g_blendFile != INVALID_HANDLE_VALUE) {
+            const char blendMagic[8] = {'S', 'S', 'B', 'B', 'L', 'D', '0', '1'};
+            const uint32_t blendSize = sizeof(BlendEntry);
+            WriteFile(g_blendFile, blendMagic, 8, &ignored, nullptr);
+            WriteFile(g_blendFile, &blendSize, 4, &ignored, nullptr);
+            g_blendHook = CreateMidHook<OnBlendPose>((uint8_t*)addr.sg + 0x8D7EC);
+            Log(std::format("Blend trace: hook {:p} = {}, record {}",
+                            (void*)((uint8_t*)addr.sg + 0x8D7EC), (bool)g_blendHook,
+                            sizeof(BlendEntry)));
+        }
+    }
     Log(std::format("Dispatcher trace: post-Update hook {:p} = {}, record {}", (void*)((uint8_t*)addr.sg + 0x8D8C7), (bool)g_hook, sizeof(Entry)));
     return true;
 }
 
 inline void Uninstall() {
     g_hook = {};
+    g_blendHook = {};
+    if (g_blendFile != INVALID_HANDLE_VALUE) {
+        CloseHandle(g_blendFile);
+        g_blendFile = INVALID_HANDLE_VALUE;
+    }
     if (g_file != INVALID_HANDLE_VALUE) {
         CloseHandle(g_file);
         g_file = INVALID_HANDLE_VALUE;
