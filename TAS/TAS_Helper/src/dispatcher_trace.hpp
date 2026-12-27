@@ -76,13 +76,11 @@ static void OnAfterUpdate(SafetyHookContext& ctx) {
     const uint32_t anim = SafeRead32(player + 0xA8);
     const uint32_t skinPoints = SafeRead32(anim + 0xDC);
     const uint32_t pointArray = skinPoints >= 0x10000 ? SafeRead32(skinPoints + 0x34) : 0;
-    const uint32_t indices[3] = {0, 3, 9};
-    bool a = pointArray >= 0x10000;
-    for (int i = 0; i < 3; ++i) {
-        a = a && SafeCopy(pointArray + indices[i] * 12,
-                          &e.playerPrevious[i * 12], 12);
-    }
-    const bool b = SafeCopy(player + 0x1AC, e.playerCurrent, sizeof e.playerCurrent);
+    bool a = pointArray >= 0x10000 &&
+             SafeCopy(pointArray, e.playerPrevious, sizeof e.playerPrevious);
+    const bool b = pointArray >= 0x10000 &&
+                   SafeCopy(pointArray + sizeof e.playerPrevious,
+                            e.playerCurrent, sizeof e.playerCurrent);
     e.playerReadable = a && b;
     DWORD written = 0;
     WriteFile(g_file, &e, sizeof e, &written, nullptr);
