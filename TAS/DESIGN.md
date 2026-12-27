@@ -100,9 +100,13 @@ explain the machinery.
 ### Recording
 
 In REC the DLL logs, every tick, one byte of input (LEFT, RIGHT, UP, DOWN,
-jump, SHIFT) and the boarder's position. The input is the keys the game
-itself held for that tick's physics, read from its keyboard observer (see
-"REC observes, PLAY writes" below). Up to 65,536 ticks fit, about 10 min
+jump, SHIFT, and GRAB in bit 6) and the boarder's position. The six key bits
+are the keys the game itself held for that tick's physics, read from its
+keyboard observer (see "REC observes, PLAY writes" below). GRAB is the
+human input object's Alt/Trick modifier (inputFlags bit 24, byte
+input_object+7); Shift (inputFlags bit 16) is sharpen / air posture and is
+not grab. Alt key presses are let through while REC is armed so the game
+can see that modifier. Up to 65,536 ticks fit, about 10 min
 55 s. The positions aren't needed to replay the run; they are the reference
 a replay is checked against.
 
@@ -323,8 +327,9 @@ the player's were blocked, so the first REC tick applies the observer's
 queue (the game's own flush), then sets the held keys and the key buffer to
 the physical keyboard (`GetAsyncKeyState`, only while the game has focus)
 using the codes real key events set (either Ctrl is 0x27, either Shift
-0x24), so the player's key-ups release them. REC passes only the six
-recorded keys (plus Escape, and menus while paused); a key the take could
+0x24), so the player's key-ups release them. REC passes the six recorded
+keys, Alt (recorded through the game's modifier flag as GRAB), plus Escape,
+and menus while paused; a key the take could
 not hold could change the run. Releases of other keys always pass (one
 pressed in a menu must come back up); during a running PLAY such a release
 is applied to the held array directly rather than queued, since a queued

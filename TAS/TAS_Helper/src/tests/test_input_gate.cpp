@@ -38,6 +38,10 @@ int main() {
     check(IsTasVirtualKey(0x25) && IsTasVirtualKey(0x28) && IsTasVirtualKey(0x10) &&
               IsTasVirtualKey(0x11),
           "arrows_ctrl_shift_are_recorded_keys");
+    check(IsTasVirtualKey(0x12) && IsTasVirtualKey(0xA4) && IsTasVirtualKey(0xA5),
+          "alt_is_passed_through_while_recording_for_the_grab_bit");
+    check(ShouldBlockRealInput(G{REC, false, false, false, false, true}) == false,
+          "rec_passes_an_alt_press");
     check(!IsTasVirtualKey(0x74) && !IsTasVirtualKey(0x20) && !IsTasVirtualKey(0x1B),
           "f5_space_escape_are_not");
     check(ShouldBlockRealInput(G{PLAY, false, false, false, false}) == true,

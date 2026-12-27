@@ -185,18 +185,28 @@ struct ControllerEntry {
 #pragma pack(pop)
 
 static void OnControllerUpdate(SafetyHookContext& ctx) {
-    if (g_ctrlFile == INVALID_HANDLE_VALUE) return;
     uint32_t a[4] = {};
     __try {
         auto* stack = reinterpret_cast<uint32_t*>((uintptr_t)ctx.esp);
         for (int i = 0; i < 4; ++i) a[i] = stack[i + 1];
     } __except (EXCEPTION_EXECUTE_HANDLER) { return; }
+    const uint32_t inputObject = a[1];
+    const uint32_t vtable = SafeRead32(inputObject);
+    const uint32_t inputFlags = SafeRead32(inputObject + 4);
+    // Only the human player's input object carries the real Alt/Trick state.
+    // The AI controllers use another vtable (0xeadc90). inputFlags bit 16 is
+    // Shift (key0, sharpen / air posture); it is the separately recorded
+    // INPUT_SHIFT bit and must not be mistaken for grab. Alt/Trick is bit 24.
+    if (vtable == 0x46d80c) {
+        heldkeys::g_grabObserved = (uint8_t)((inputFlags >> 24) & 1);
+    }
+    if (g_ctrlFile == INVALID_HANDLE_VALUE) return;
     ControllerEntry e{};
     e.tick = g_ctrlTick++;
     e.frameCount = g_state ? g_state->frame_count : 0;
     e.controller = (uint32_t)ctx.ecx;
-    e.owner = a[0]; e.inputObject = a[1]; e.rigid = a[2]; e.animation = a[3];
-    e.vtable = SafeRead32(e.inputObject);
+    e.owner = a[0]; e.inputObject = inputObject; e.rigid = a[2]; e.animation = a[3];
+    e.vtable = vtable;
     e.getAxes = SafeRead32(e.vtable + 0x1c);
     SafeCopy(e.inputObject + 0x18, &e.axisStep, sizeof e.axisStep);
     SafeCopy(e.inputObject + 0x1c, &e.inputAxis1, sizeof e.inputAxis1);
@@ -204,8 +214,7 @@ static void OnControllerUpdate(SafetyHookContext& ctx) {
     SafeCopy(e.controller + 0x64, &e.accum64, sizeof e.accum64);
     SafeCopy(e.controller + 0x68, &e.accum68, sizeof e.accum68);
     e.targetTrickId = (int32_t)SafeRead32(e.controller + 0x6c);
-    e.inputFlags = SafeRead32(e.inputObject + 4);
-    heldkeys::g_grabObserved = (uint8_t)(((e.inputFlags >> 24) | (e.inputFlags >> 16)) & 1);
+    e.inputFlags = inputFlags;
     DWORD written = 0;
     WriteFile(g_ctrlFile, &e, sizeof e, &written, nullptr);
 }
@@ -461,6 +470,12 @@ static void OnAfterUpdate(SafetyHookContext& ctx) {
 
 inline bool Install(GameAddresses& addr, TasSharedState* state) {
     if (!addr.sg) return false;
+    g_state = state;
+    // The recorder needs the human Alt/Trick flag whether or not a trace file
+    // is requested, so this hook is unconditional.
+    g_ctrlHook = CreateMidHook<OnControllerUpdate>((uint8_t*)addr.sg + 0x95F40);
+    Log(std::format("Grab observer: controller hook {:p} = {}",
+                    (void*)((uint8_t*)addr.sg + 0x95F40), (bool)g_ctrlHook));
     wchar_t path[1024] = {};
     if (GetEnvironmentVariableW(L"SSB_TAS_DISPATCH_TRACE", path, 1024) == 0) return true;
     g_file = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS,
@@ -474,7 +489,6 @@ inline bool Install(GameAddresses& addr, TasSharedState* state) {
     DWORD ignored = 0;
     WriteFile(g_file, magic, 8, &ignored, nullptr);
     WriteFile(g_file, &size, 4, &ignored, nullptr);
-    g_state = state;
     g_hook = CreateMidHook<OnAfterUpdate>((uint8_t*)addr.sg + 0x8D8C7);
     wchar_t blendPath[1024] = {};
     if (GetEnvironmentVariableW(L"SSB_TAS_BLEND_TRACE", blendPath, 1024) != 0) {
@@ -562,9 +576,7 @@ inline bool Install(GameAddresses& addr, TasSharedState* state) {
             const uint32_t size = sizeof(ControllerEntry);
             WriteFile(g_ctrlFile, magic, 8, &ignored, nullptr);
             WriteFile(g_ctrlFile, &size, 4, &ignored, nullptr);
-            g_ctrlHook = CreateMidHook<OnControllerUpdate>((uint8_t*)addr.sg + 0x95F40);
-            Log(std::format("Controller trace: hook {:p} = {}, record {}",
-                            (void*)((uint8_t*)addr.sg + 0x95F40), (bool)g_ctrlHook,
+            Log(std::format("Controller trace: enabled (record {})",
                             sizeof(ControllerEntry)));
         }
     }

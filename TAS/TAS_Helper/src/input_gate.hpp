@@ -31,6 +31,7 @@ inline bool IsTasVirtualKey(uint32_t vk) {
     switch (vk) {
         case 0x25: case 0x26: case 0x27: case 0x28:
         case 0x10: case 0x11:
+        case 0x12: case 0xA4: case 0xA5:  // VK_MENU / VK_LMENU / VK_RMENU
             return true;
         default:
             return false;
