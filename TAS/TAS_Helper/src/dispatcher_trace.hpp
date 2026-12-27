@@ -71,8 +71,9 @@ static void OnAfterUpdate(SafetyHookContext& ctx) {
     e.argument3 = SafeRead32(player + 0x110);
     e.argument4 = SafeRead32(player + 0x1AC);
     e.argument2Readable = SafeCopy(e.argument2, e.argument2Prefix, sizeof e.argument2Prefix);
-    // Capture actual foot/board info_skin entries using their .skn storage
-    // order: board_triangle=0, lfoot=3, rfoot=9. Indices 14..16 are spine1..3.
+    // Capture all evaluated info_skin points. Runtime array order follows the
+    // bone-config info_skin declaration: 14=rfoot, 15=lfoot, 16=board_triangle
+    // (NOT the .skn storage order, where indices 14..16 are spine1..3).
     const uint32_t anim = SafeRead32(player + 0xA8);
     const uint32_t skinPoints = SafeRead32(anim + 0xDC);
     const uint32_t pointArray = skinPoints >= 0x10000 ? SafeRead32(skinPoints + 0x34) : 0;
