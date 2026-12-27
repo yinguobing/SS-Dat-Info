@@ -47,6 +47,10 @@ struct Entry {
     uint32_t downFlag;
     float ollieU;
     uint32_t ollieFlag;
+    float pushU;
+    float pushFlag;
+    int32_t pushSeq;
+    float pushMorphSpeed;
 };
 #pragma pack(pop)
 
@@ -334,6 +338,15 @@ static void OnAfterUpdate(SafetyHookContext& ctx) {
         if (ollie >= 0x10000) {
             SafeCopy(ollie + 4, &e.ollieU, sizeof e.ollieU);
             e.ollieFlag = SafeRead32(ollie + 8) & 0xff;
+        }
+    }
+    if (e.currentState == 5) {
+        const uint32_t push = SafeRead32(e.contextThis + 0x178 + 5 * 4);
+        if (push >= 0x10000) {
+            SafeCopy(push + 4, &e.pushU, sizeof e.pushU);
+            SafeCopy(push + 8, &e.pushFlag, sizeof e.pushFlag);
+            e.pushSeq = (int32_t)SafeRead32(push + 0xc);
+            SafeCopy(push + 0x10, &e.pushMorphSpeed, sizeof e.pushMorphSpeed);
         }
     }
     e.frameCount = g_state ? g_state->frame_count : 0;
