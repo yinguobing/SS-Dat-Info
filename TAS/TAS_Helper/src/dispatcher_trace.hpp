@@ -71,7 +71,17 @@ static void OnAfterUpdate(SafetyHookContext& ctx) {
     e.argument3 = SafeRead32(player + 0x110);
     e.argument4 = SafeRead32(player + 0x1AC);
     e.argument2Readable = SafeCopy(e.argument2, e.argument2Prefix, sizeof e.argument2Prefix);
-    const bool a = SafeCopy(player + 0x1A4, e.playerPrevious, sizeof e.playerPrevious);
+    // FUN_1007ce90(index) returns *(anim+0xdc) + 0x34 + index*12. Capture the
+    // three points FUN_1008e240 reads: indices 15 (lfoot), 14 (rfoot), 16 (triangle).
+    const uint32_t anim = SafeRead32(player + 0xA8);
+    const uint32_t skinPoints = SafeRead32(anim + 0xDC);
+    const uint32_t pointArray = skinPoints >= 0x10000 ? SafeRead32(skinPoints + 0x34) : 0;
+    const uint32_t indices[3] = {15, 14, 16};
+    bool a = pointArray >= 0x10000;
+    for (int i = 0; i < 3; ++i) {
+        a = a && SafeCopy(pointArray + indices[i] * 12,
+                          &e.playerPrevious[i * 12], 12);
+    }
     const bool b = SafeCopy(player + 0x1AC, e.playerCurrent, sizeof e.playerCurrent);
     e.playerReadable = a && b;
     DWORD written = 0;
