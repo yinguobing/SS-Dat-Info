@@ -72,6 +72,9 @@ inline HANDLE g_downFile = INVALID_HANDLE_VALUE;
 inline uint32_t g_pushTick = 0;
 inline SafetyHookMid g_pushHook{};
 inline HANDLE g_pushFile = INVALID_HANDLE_VALUE;
+inline uint32_t g_ctrlTick = 0;
+inline SafetyHookMid g_ctrlHook{};
+inline HANDLE g_ctrlFile = INVALID_HANDLE_VALUE;
 inline TasSharedState* g_state = nullptr;
 
 #pragma pack(push, 1)
@@ -151,6 +154,40 @@ struct PushEntry {
     uint32_t flipped;
 };
 #pragma pack(pop)
+
+#pragma pack(push, 1)
+struct ControllerEntry {
+    uint32_t tick;
+    uint32_t frameCount;
+    uint32_t controller;
+    uint32_t owner;
+    uint32_t inputObject;
+    uint32_t rigid;
+    uint32_t animation;
+    uint32_t vtable;
+    uint32_t getAxes;
+    float axisStep;
+};
+#pragma pack(pop)
+
+static void OnControllerUpdate(SafetyHookContext& ctx) {
+    if (g_ctrlFile == INVALID_HANDLE_VALUE) return;
+    uint32_t a[4] = {};
+    __try {
+        auto* stack = reinterpret_cast<uint32_t*>((uintptr_t)ctx.esp);
+        for (int i = 0; i < 4; ++i) a[i] = stack[i + 1];
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return; }
+    ControllerEntry e{};
+    e.tick = g_ctrlTick++;
+    e.frameCount = g_state ? g_state->frame_count : 0;
+    e.controller = (uint32_t)ctx.ecx;
+    e.owner = a[0]; e.inputObject = a[1]; e.rigid = a[2]; e.animation = a[3];
+    e.vtable = SafeRead32(e.inputObject);
+    e.getAxes = SafeRead32(e.vtable + 0x1c);
+    SafeCopy(e.inputObject + 0x18, &e.axisStep, sizeof e.axisStep);
+    DWORD written = 0;
+    WriteFile(g_ctrlFile, &e, sizeof e, &written, nullptr);
+}
 
 static void OnPushEnter(SafetyHookContext& ctx) {
     if (g_pushFile == INVALID_HANDLE_VALUE) return;
@@ -483,6 +520,21 @@ inline bool Install(GameAddresses& addr, TasSharedState* state) {
                             sizeof(PushEntry)));
         }
     }
+    wchar_t ctrlPath[1024] = {};
+    if (GetEnvironmentVariableW(L"SSB_TAS_CTRL_TRACE", ctrlPath, 1024) != 0) {
+        g_ctrlFile = CreateFileW(ctrlPath, GENERIC_WRITE, FILE_SHARE_READ, nullptr,
+                                 CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (g_ctrlFile != INVALID_HANDLE_VALUE) {
+            const char magic[8] = {'S', 'S', 'B', 'C', 'T', 'R', '0', '1'};
+            const uint32_t size = sizeof(ControllerEntry);
+            WriteFile(g_ctrlFile, magic, 8, &ignored, nullptr);
+            WriteFile(g_ctrlFile, &size, 4, &ignored, nullptr);
+            g_ctrlHook = CreateMidHook<OnControllerUpdate>((uint8_t*)addr.sg + 0x95F40);
+            Log(std::format("Controller trace: hook {:p} = {}, record {}",
+                            (void*)((uint8_t*)addr.sg + 0x95F40), (bool)g_ctrlHook,
+                            sizeof(ControllerEntry)));
+        }
+    }
     Log(std::format("Dispatcher trace: post-Update hook {:p} = {}, record {}", (void*)((uint8_t*)addr.sg + 0x8D8C7), (bool)g_hook, sizeof(Entry)));
     return true;
 }
@@ -505,6 +557,11 @@ inline void Uninstall() {
     if (g_pushFile != INVALID_HANDLE_VALUE) {
         CloseHandle(g_pushFile);
         g_pushFile = INVALID_HANDLE_VALUE;
+    }
+    g_ctrlHook = {};
+    if (g_ctrlFile != INVALID_HANDLE_VALUE) {
+        CloseHandle(g_ctrlFile);
+        g_ctrlFile = INVALID_HANDLE_VALUE;
     }
     if (g_requestFile != INVALID_HANDLE_VALUE) {
         CloseHandle(g_requestFile);
