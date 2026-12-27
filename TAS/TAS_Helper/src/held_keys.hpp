@@ -3,6 +3,8 @@
 
 namespace heldkeys {
 
+inline volatile uint8_t g_grabObserved = 0;
+
 struct Key {
     uint32_t code;
     uint8_t bit;

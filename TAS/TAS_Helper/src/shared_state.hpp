@@ -98,6 +98,7 @@ enum TasInputBit : uint8_t {
     INPUT_DOWN  = 0x08,
     INPUT_JUMP  = 0x10,
     INPUT_SHIFT = 0x20,
+    INPUT_GRAB  = 0x40,
 };
 
 enum TasArg4Source : uint32_t {
