@@ -12,12 +12,14 @@
 #include "caves/lifecycle_cave.hpp"
 #include "caves/finish_cave.hpp"
 #include "dispatcher_trace.hpp"
+#include "norm_trace.hpp"
 
 static TasSharedMemory g_sharedMem;
 static GameAddresses g_addr;
 static volatile LONG g_initState = 0;
 
 static void RollbackAll() {
+    normtrace::Uninstall();
     dispatchertrace::Uninstall();
     finishline::Uninstall();
     menustate::Disable();
@@ -70,6 +72,7 @@ bool run() {
 
     Log("Core hooks installed: replay capture, observer, key handler, cycle, tick, F5 restart, lifecycle");
     dispatchertrace::Install(g_addr, state);
+    normtrace::Install(g_addr);
 
     racetimer::Install(g_addr, state);
 
