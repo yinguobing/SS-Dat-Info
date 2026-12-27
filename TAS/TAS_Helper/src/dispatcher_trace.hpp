@@ -190,6 +190,12 @@ struct ControllerEntry {
     /// Word at input_object+0x10; FUN_100970d0 checks its low byte before
     /// adding 8 to a grab trick id.
     uint32_t inputObject10;
+    /// Controller branch flags read by FUN_10095f40 case6/case7.
+    uint32_t controller94;
+    uint32_t inputObject08;
+    /// Low byte returned by FUN_1009be20 for the player and rigid objects.
+    uint32_t owner370;
+    uint32_t rigid370;
 };
 #pragma pack(pop)
 
@@ -226,6 +232,10 @@ static void OnControllerUpdate(SafetyHookContext& ctx) {
     e.inputFlags = inputFlags;
     e.controllerState = SafeRead32(e.controller + 0x18);
     e.inputObject10 = SafeRead32(e.inputObject + 0x10);
+    e.controller94 = SafeRead32(e.controller + 0x94) & 0xff;
+    e.inputObject08 = SafeRead32(e.inputObject + 0x8) & 0xff;
+    e.owner370 = SafeRead32(e.owner + 0x370) & 0xff;
+    e.rigid370 = SafeRead32(e.rigid + 0x370) & 0xff;
     DWORD written = 0;
     WriteFile(g_ctrlFile, &e, sizeof e, &written, nullptr);
 }
