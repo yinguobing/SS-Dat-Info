@@ -22,6 +22,10 @@ struct Entry {
     uint32_t player370;
     uint32_t auxObject;
     float auxDenominator;
+    float param3At0c;
+    uint32_t param3At10;
+    float param3At14;
+    uint32_t param4At38;
 };
 #pragma pack(pop)
 
@@ -59,6 +63,10 @@ static void OnNormUpdate(SafetyHookContext& ctx) {
     e.player370 = SafeRead32(e.player + 0x370);
     e.auxObject = SafeRead32(e.player + 0x200);
     e.auxDenominator = e.auxObject >= 0x10000 ? ReadF32(e.auxObject + 0x58) : 0.0f;
+    e.param3At0c = e.param3 >= 0x10000 ? ReadF32(e.param3 + 0x0c) : 0.0f;
+    e.param3At10 = e.param3 >= 0x10000 ? SafeRead32(e.param3 + 0x10) : 0;
+    e.param3At14 = e.param3 >= 0x10000 ? ReadF32(e.param3 + 0x14) : 0.0f;
+    e.param4At38 = e.param4 >= 0x10000 ? SafeRead32(e.param4 + 0x38) : 0;
     DWORD written = 0;
     WriteFile(g_file, &e, sizeof e, &written, nullptr);
 }
