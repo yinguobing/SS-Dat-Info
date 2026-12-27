@@ -59,6 +59,10 @@ struct Entry {
     float trickPhaseTarget;
     float trickCachedBreakpoint;
     uint32_t trickSwitch;
+    /// Address of the animation's TrickState slot, and whether it passed the
+    /// pointer sanity check. The slot is read even when currentState != 6.
+    uint32_t trickSlot;
+    uint32_t trickValid;
 };
 #pragma pack(pop)
 
@@ -181,6 +185,11 @@ struct ControllerEntry {
     float accum68;
     int32_t targetTrickId;
     uint32_t inputFlags;
+    /// Controller state at FUN_10095f40 entry (the switch value at +0x18).
+    uint32_t controllerState;
+    /// Word at input_object+0x10; FUN_100970d0 checks its low byte before
+    /// adding 8 to a grab trick id.
+    uint32_t inputObject10;
 };
 #pragma pack(pop)
 
@@ -215,6 +224,8 @@ static void OnControllerUpdate(SafetyHookContext& ctx) {
     SafeCopy(e.controller + 0x68, &e.accum68, sizeof e.accum68);
     e.targetTrickId = (int32_t)SafeRead32(e.controller + 0x6c);
     e.inputFlags = inputFlags;
+    e.controllerState = SafeRead32(e.controller + 0x18);
+    e.inputObject10 = SafeRead32(e.inputObject + 0x10);
     DWORD written = 0;
     WriteFile(g_ctrlFile, &e, sizeof e, &written, nullptr);
 }
@@ -451,17 +462,19 @@ static void OnAfterUpdate(SafetyHookContext& ctx) {
             SafeCopy(push + 0x10, &e.pushMorphSpeed, sizeof e.pushMorphSpeed);
         }
     }
-    if (e.currentState == 6) {
-        const uint32_t trick = SafeRead32(e.contextThis + 0x178 + 6 * 4);
-        if (trick >= 0x10000) {
-            e.trickId = (int32_t)SafeRead32(trick + 0xc);
-            e.trickPreviousId = (int32_t)SafeRead32(trick + 0x10);
-            e.trickPhase = (int32_t)SafeRead32(trick + 0x14);
-            SafeCopy(trick + 4, &e.trickU, sizeof e.trickU);
-            SafeCopy(trick + 0x18, &e.trickPhaseTarget, sizeof e.trickPhaseTarget);
-            SafeCopy(trick + 0x1c, &e.trickCachedBreakpoint, sizeof e.trickCachedBreakpoint);
-            e.trickSwitch = SafeRead32(trick + 8) & 0xff;
-        }
+    // Read the TrickState slot regardless of currentState. The original may
+    // keep updating the leaving state during a blend or landing preparation.
+    e.trickSlot = SafeRead32(e.contextThis + 0x178 + 6 * 4);
+    if (e.trickSlot >= 0x10000) {
+        e.trickValid = 1;
+        const uint32_t trick = e.trickSlot;
+        e.trickId = (int32_t)SafeRead32(trick + 0xc);
+        e.trickPreviousId = (int32_t)SafeRead32(trick + 0x10);
+        e.trickPhase = (int32_t)SafeRead32(trick + 0x14);
+        SafeCopy(trick + 4, &e.trickU, sizeof e.trickU);
+        SafeCopy(trick + 0x18, &e.trickPhaseTarget, sizeof e.trickPhaseTarget);
+        SafeCopy(trick + 0x1c, &e.trickCachedBreakpoint, sizeof e.trickCachedBreakpoint);
+        e.trickSwitch = SafeRead32(trick + 8) & 0xff;
     }
     e.frameCount = g_state ? g_state->frame_count : 0;
     DWORD written = 0;
