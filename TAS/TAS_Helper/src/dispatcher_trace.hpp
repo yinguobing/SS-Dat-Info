@@ -51,6 +51,13 @@ struct Entry {
     float pushFlag;
     int32_t pushSeq;
     float pushMorphSpeed;
+    int32_t trickId;
+    int32_t trickPreviousId;
+    int32_t trickPhase;
+    float trickU;
+    float trickPhaseTarget;
+    float trickCachedBreakpoint;
+    uint32_t trickSwitch;
 };
 #pragma pack(pop)
 
@@ -171,6 +178,7 @@ struct ControllerEntry {
     float inputAxis2;
     float accum64;
     float accum68;
+    int32_t targetTrickId;
 };
 #pragma pack(pop)
 
@@ -193,6 +201,7 @@ static void OnControllerUpdate(SafetyHookContext& ctx) {
     SafeCopy(e.inputObject + 0x20, &e.inputAxis2, sizeof e.inputAxis2);
     SafeCopy(e.controller + 0x64, &e.accum64, sizeof e.accum64);
     SafeCopy(e.controller + 0x68, &e.accum68, sizeof e.accum68);
+    e.targetTrickId = (int32_t)SafeRead32(e.controller + 0x6c);
     DWORD written = 0;
     WriteFile(g_ctrlFile, &e, sizeof e, &written, nullptr);
 }
@@ -427,6 +436,18 @@ static void OnAfterUpdate(SafetyHookContext& ctx) {
             SafeCopy(push + 8, &e.pushFlag, sizeof e.pushFlag);
             e.pushSeq = (int32_t)SafeRead32(push + 0xc);
             SafeCopy(push + 0x10, &e.pushMorphSpeed, sizeof e.pushMorphSpeed);
+        }
+    }
+    if (e.currentState == 6) {
+        const uint32_t trick = SafeRead32(e.contextThis + 0x178 + 6 * 4);
+        if (trick >= 0x10000) {
+            e.trickId = (int32_t)SafeRead32(trick + 0xc);
+            e.trickPreviousId = (int32_t)SafeRead32(trick + 0x10);
+            e.trickPhase = (int32_t)SafeRead32(trick + 0x14);
+            SafeCopy(trick + 4, &e.trickU, sizeof e.trickU);
+            SafeCopy(trick + 0x18, &e.trickPhaseTarget, sizeof e.trickPhaseTarget);
+            SafeCopy(trick + 0x1c, &e.trickCachedBreakpoint, sizeof e.trickCachedBreakpoint);
+            e.trickSwitch = SafeRead32(trick + 8) & 0xff;
         }
     }
     e.frameCount = g_state ? g_state->frame_count : 0;
