@@ -1,0 +1,111 @@
+#pragma once
+#include "stdafx.h"
+#include "log.hpp"
+#include "game_addresses.hpp"
+#include "fpu_safe_hook.hpp"
+#include "safe_read.hpp"
+#include "shared_state.hpp"
+
+namespace dispatchertrace {
+
+#pragma pack(push, 1)
+struct Entry {
+    uint32_t tick;
+    uint32_t contextThis;
+    uint32_t argument1;
+    uint32_t argument2;
+    uint32_t argument3;
+    uint32_t argument4;
+    uint8_t argument2Prefix[104];
+    uint8_t playerPrevious[104];
+    uint8_t playerCurrent[104];
+    uint32_t argument2Readable;
+    uint32_t playerReadable;
+};
+#pragma pack(pop)
+
+inline SafetyHookMid g_hook{};
+inline HANDLE g_file = INVALID_HANDLE_VALUE;
+inline uint32_t g_tick = 0;
+inline TasSharedState* g_state = nullptr;
+
+static void OnEntry(SafetyHookContext& ctx) {
+    if (g_file == INVALID_HANDLE_VALUE) return;
+    uint32_t args[4] = {};
+    __try {
+        auto* stack = reinterpret_cast<uint32_t*>((uintptr_t)ctx.esp);
+        args[0] = stack[1];
+        args[1] = stack[2];
+        args[2] = stack[3];
+        args[3] = stack[4];
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return;
+    }
+    Entry e{};
+    e.tick = g_tick++;
+    e.contextThis = (uint32_t)ctx.ecx;
+    e.argument1 = args[0];
+    e.argument2 = args[1];
+    e.argument3 = args[2];
+    e.argument4 = args[3];
+    e.argument2Readable = SafeCopy(e.argument2, e.argument2Prefix, sizeof e.argument2Prefix);
+    const uint32_t player = g_state ? g_state->player_ptr : 0;
+    const bool a = e.argument4 >= 0x1AC &&
+                   SafeCopy(e.argument4 - 0x1AC, e.playerPrevious, sizeof e.playerPrevious);
+    const bool b = SafeCopy(player + 0x1AC, e.playerCurrent, sizeof e.playerCurrent);
+    e.playerReadable = a && b;
+    DWORD written = 0;
+    WriteFile(g_file, &e, sizeof e, &written, nullptr);
+}
+
+static void OnAfterUpdate(SafetyHookContext& ctx) {
+    if (g_file == INVALID_HANDLE_VALUE || !g_state || !g_state->player_ptr) return;
+    const uint32_t player = g_state->player_ptr;
+    Entry e{};
+    e.tick = g_tick++;
+    e.contextThis = (uint32_t)ctx.ebp;
+    e.argument1 = SafeRead32(player + 0x114);
+    // d8b6 loads [esp+0x54] after three pushes, so once Update returns its
+    // out_pose pointer is at the restored stack's [esp+0x48].
+    e.argument2 = SafeRead32((uint32_t)ctx.esp + 0x48);
+    e.argument3 = SafeRead32(player + 0x110);
+    e.argument4 = SafeRead32(player + 0x1AC);
+    e.argument2Readable = SafeCopy(e.argument2, e.argument2Prefix, sizeof e.argument2Prefix);
+    const bool a = SafeCopy(player + 0x1A4, e.playerPrevious, sizeof e.playerPrevious);
+    const bool b = SafeCopy(player + 0x1AC, e.playerCurrent, sizeof e.playerCurrent);
+    e.playerReadable = a && b;
+    DWORD written = 0;
+    WriteFile(g_file, &e, sizeof e, &written, nullptr);
+}
+
+inline bool Install(GameAddresses& addr, TasSharedState* state) {
+    if (!addr.sg) return false;
+    wchar_t path[1024] = {};
+    if (GetEnvironmentVariableW(L"SSB_TAS_DISPATCH_TRACE", path, 1024) == 0) return true;
+    g_file = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS,
+                         FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (g_file == INVALID_HANDLE_VALUE) {
+        Log(std::format("Dispatcher trace: cannot create file (error {})", GetLastError()));
+        return true;
+    }
+    const char magic[8] = {'S', 'S', 'B', 'P', 'D', '0', '0', '1'};
+    const uint32_t size = sizeof(Entry);
+    DWORD ignored = 0;
+    WriteFile(g_file, magic, 8, &ignored, nullptr);
+    WriteFile(g_file, &size, 4, &ignored, nullptr);
+    g_state = state;
+    g_hook = CreateMidHook<OnAfterUpdate>((uint8_t*)addr.sg + 0x8D8C7);
+    Log(std::format("Dispatcher trace: post-Update hook {:p} = {}, record {}", (void*)((uint8_t*)addr.sg + 0x8D8C7), (bool)g_hook, sizeof(Entry)));
+    return true;
+}
+
+inline void Uninstall() {
+    g_hook = {};
+    if (g_file != INVALID_HANDLE_VALUE) {
+        CloseHandle(g_file);
+        g_file = INVALID_HANDLE_VALUE;
+    }
+    g_state = nullptr;
+}
+
+}
