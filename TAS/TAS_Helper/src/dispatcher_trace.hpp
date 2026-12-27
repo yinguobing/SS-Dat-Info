@@ -62,6 +62,9 @@ inline uint32_t g_requestTick = 0;
 inline uint32_t g_tumbleTick = 0;
 inline SafetyHookMid g_tumbleHook{};
 inline HANDLE g_tumbleFile = INVALID_HANDLE_VALUE;
+inline uint32_t g_downTick = 0;
+inline SafetyHookMid g_downHook{};
+inline HANDLE g_downFile = INVALID_HANDLE_VALUE;
 inline TasSharedState* g_state = nullptr;
 
 #pragma pack(push, 1)
@@ -109,6 +112,50 @@ struct TumbleEntry {
     int32_t stack3At84;
 };
 #pragma pack(pop)
+
+#pragma pack(push, 1)
+struct DownEntry {
+    uint32_t tick;
+    uint32_t frameCount;
+    uint32_t thisPtr;
+    uint32_t inputPtr;
+    uint32_t playerPtr;
+    float speed394;
+    float speedReference;
+    float inputAt0c;
+    float inputAt14;
+    uint32_t inputAt10;
+    uint32_t param7;
+    uint32_t param8;
+    float downValue;
+    uint32_t downFlag;
+};
+#pragma pack(pop)
+
+static void OnDownUpdate(SafetyHookContext& ctx) {
+    if (g_downFile == INVALID_HANDLE_VALUE) return;
+    uint32_t a[7] = {};
+    __try {
+        auto* stack = reinterpret_cast<uint32_t*>((uintptr_t)ctx.esp);
+        for (int i = 0; i < 7; ++i) a[i] = stack[i + 1];
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return; }
+    DownEntry e{};
+    e.tick = g_downTick++;
+    e.frameCount = g_state ? g_state->frame_count : 0;
+    e.thisPtr = (uint32_t)ctx.ecx;
+    e.inputPtr = a[1];
+    e.playerPtr = a[3];
+    SafeCopy(e.playerPtr + 0x394, &e.speed394, sizeof e.speed394);
+    e.speedReference = 10.0f;
+    SafeCopy(e.inputPtr + 0xc, &e.inputAt0c, sizeof e.inputAt0c);
+    SafeCopy(e.inputPtr + 0x14, &e.inputAt14, sizeof e.inputAt14);
+    e.inputAt10 = SafeRead32(e.inputPtr + 0x10);
+    e.param7 = a[4]; e.param8 = a[5];
+    SafeCopy(e.thisPtr + 8, &e.downValue, sizeof e.downValue);
+    e.downFlag = SafeRead32(e.thisPtr + 4) & 0xff;
+    DWORD written = 0;
+    WriteFile(g_downFile, &e, sizeof e, &written, nullptr);
+}
 
 static void OnTumbleEnter(SafetyHookContext& ctx) {
     if (g_tumbleFile == INVALID_HANDLE_VALUE) return;
@@ -358,6 +405,21 @@ inline bool Install(GameAddresses& addr, TasSharedState* state) {
                             sizeof(TumbleEntry)));
         }
     }
+    wchar_t downPath[1024] = {};
+    if (GetEnvironmentVariableW(L"SSB_TAS_DOWN_TRACE", downPath, 1024) != 0) {
+        g_downFile = CreateFileW(downPath, GENERIC_WRITE, FILE_SHARE_READ, nullptr,
+                                 CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (g_downFile != INVALID_HANDLE_VALUE) {
+            const char magic[8] = {'S', 'S', 'B', 'D', 'N', '0', '0', '1'};
+            const uint32_t size = sizeof(DownEntry);
+            WriteFile(g_downFile, magic, 8, &ignored, nullptr);
+            WriteFile(g_downFile, &size, 4, &ignored, nullptr);
+            g_downHook = CreateMidHook<OnDownUpdate>((uint8_t*)addr.sg + 0x8B000);
+            Log(std::format("Down trace: hook {:p} = {}, record {}",
+                            (void*)((uint8_t*)addr.sg + 0x8B000), (bool)g_downHook,
+                            sizeof(DownEntry)));
+        }
+    }
     Log(std::format("Dispatcher trace: post-Update hook {:p} = {}, record {}", (void*)((uint8_t*)addr.sg + 0x8D8C7), (bool)g_hook, sizeof(Entry)));
     return true;
 }
@@ -370,6 +432,11 @@ inline void Uninstall() {
     if (g_tumbleFile != INVALID_HANDLE_VALUE) {
         CloseHandle(g_tumbleFile);
         g_tumbleFile = INVALID_HANDLE_VALUE;
+    }
+    g_downHook = {};
+    if (g_downFile != INVALID_HANDLE_VALUE) {
+        CloseHandle(g_downFile);
+        g_downFile = INVALID_HANDLE_VALUE;
     }
     if (g_requestFile != INVALID_HANDLE_VALUE) {
         CloseHandle(g_requestFile);
