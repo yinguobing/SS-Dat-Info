@@ -43,10 +43,13 @@ struct Entry {
 
 inline SafetyHookMid g_hook{};
 inline SafetyHookMid g_blendHook{};
+inline SafetyHookMid g_requestHook{};
 inline HANDLE g_file = INVALID_HANDLE_VALUE;
 inline HANDLE g_blendFile = INVALID_HANDLE_VALUE;
+inline HANDLE g_requestFile = INVALID_HANDLE_VALUE;
 inline uint32_t g_tick = 0;
 inline uint32_t g_blendTick = 0;
+inline uint32_t g_requestTick = 0;
 inline TasSharedState* g_state = nullptr;
 
 #pragma pack(push, 1)
@@ -63,6 +66,47 @@ struct BlendEntry {
     uint8_t pose[104];
 };
 #pragma pack(pop)
+
+#pragma pack(push, 1)
+struct RequestEntry {
+    uint32_t tick;
+    uint32_t frameCount;
+    uint32_t anim;
+    uint32_t request;
+    uint32_t input;
+    uint32_t desiredState;
+    int32_t tumbleDirection;
+    uint32_t currentState;
+    uint32_t fromState;
+    uint32_t toState;
+    float blendElapsed;
+};
+#pragma pack(pop)
+
+static void OnAnimationRequest(SafetyHookContext& ctx) {
+    if (g_requestFile == INVALID_HANDLE_VALUE) return;
+    uint32_t args[4] = {};
+    __try {
+        auto* stack = reinterpret_cast<uint32_t*>((uintptr_t)ctx.esp);
+        for (int i = 0; i < 4; ++i) args[i] = stack[i + 1];
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return;
+    }
+    RequestEntry e{};
+    e.tick = g_requestTick++;
+    e.frameCount = g_state ? g_state->frame_count : 0;
+    e.anim = (uint32_t)ctx.ecx;
+    e.request = args[1];
+    e.input = args[2];
+    e.desiredState = SafeRead32(e.request + 0x18);
+    e.tumbleDirection = (int32_t)SafeRead32(e.input + 0x84);
+    e.currentState = SafeRead32(e.anim + 0x1b0);
+    e.fromState = SafeRead32(e.anim + 0x1b4);
+    e.toState = SafeRead32(e.anim + 0x1b8);
+    SafeCopy(e.anim + 0x1bc, &e.blendElapsed, sizeof e.blendElapsed);
+    DWORD written = 0;
+    WriteFile(g_requestFile, &e, sizeof e, &written, nullptr);
+}
 
 static void OnBlendPose(SafetyHookContext& ctx) {
     if (g_blendFile == INVALID_HANDLE_VALUE) return;
@@ -208,6 +252,21 @@ inline bool Install(GameAddresses& addr, TasSharedState* state) {
                             sizeof(BlendEntry)));
         }
     }
+    wchar_t requestPath[1024] = {};
+    if (GetEnvironmentVariableW(L"SSB_TAS_REQUEST_TRACE", requestPath, 1024) != 0) {
+        g_requestFile = CreateFileW(requestPath, GENERIC_WRITE, FILE_SHARE_READ, nullptr,
+                                    CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (g_requestFile != INVALID_HANDLE_VALUE) {
+            const char requestMagic[8] = {'S', 'S', 'B', 'R', 'E', 'Q', '0', '1'};
+            const uint32_t requestSize = sizeof(RequestEntry);
+            WriteFile(g_requestFile, requestMagic, 8, &ignored, nullptr);
+            WriteFile(g_requestFile, &requestSize, 12 - 8, &ignored, nullptr);
+            g_requestHook = CreateMidHook<OnAnimationRequest>((uint8_t*)addr.sg + 0x8D770);
+            Log(std::format("Request trace: hook {:p} = {}, record {}",
+                            (void*)((uint8_t*)addr.sg + 0x8D770), (bool)g_requestHook,
+                            sizeof(RequestEntry)));
+        }
+    }
     Log(std::format("Dispatcher trace: post-Update hook {:p} = {}, record {}", (void*)((uint8_t*)addr.sg + 0x8D8C7), (bool)g_hook, sizeof(Entry)));
     return true;
 }
@@ -215,6 +274,11 @@ inline bool Install(GameAddresses& addr, TasSharedState* state) {
 inline void Uninstall() {
     g_hook = {};
     g_blendHook = {};
+    g_requestHook = {};
+    if (g_requestFile != INVALID_HANDLE_VALUE) {
+        CloseHandle(g_requestFile);
+        g_requestFile = INVALID_HANDLE_VALUE;
+    }
     if (g_blendFile != INVALID_HANDLE_VALUE) {
         CloseHandle(g_blendFile);
         g_blendFile = INVALID_HANDLE_VALUE;
