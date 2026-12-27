@@ -43,6 +43,10 @@ struct Entry {
     uint32_t tumbleFlag;
     float stanceU;
     uint32_t stanceFlag;
+    float downValue;
+    uint32_t downFlag;
+    float ollieU;
+    uint32_t ollieFlag;
 };
 #pragma pack(pop)
 
@@ -269,6 +273,20 @@ static void OnAfterUpdate(SafetyHookContext& ctx) {
         if (stance >= 0x10000) {
             SafeCopy(stance + 4, &e.stanceU, sizeof e.stanceU);
             e.stanceFlag = SafeRead32(stance + 0x14) & 0xff;
+        }
+    }
+    if (e.currentState == 3) {
+        const uint32_t down = SafeRead32(e.contextThis + 0x178 + 3 * 4);
+        if (down >= 0x10000) {
+            SafeCopy(down + 8, &e.downValue, sizeof e.downValue);
+            e.downFlag = SafeRead32(down + 4) & 0xff;
+        }
+    }
+    if (e.currentState == 4) {
+        const uint32_t ollie = SafeRead32(e.contextThis + 0x178 + 4 * 4);
+        if (ollie >= 0x10000) {
+            SafeCopy(ollie + 4, &e.ollieU, sizeof e.ollieU);
+            e.ollieFlag = SafeRead32(ollie + 8) & 0xff;
         }
     }
     e.frameCount = g_state ? g_state->frame_count : 0;
