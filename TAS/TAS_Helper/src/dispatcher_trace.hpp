@@ -22,6 +22,12 @@ struct Entry {
     uint32_t argument2Readable;
     uint32_t playerReadable;
     uint32_t frameCount;
+    float postTurn;
+    float postDown;
+    float postTilt;
+    float postAux;
+    float post48;
+    uint32_t postFlags;
 };
 #pragma pack(pop)
 
@@ -85,6 +91,22 @@ static void OnAfterUpdate(SafetyHookContext& ctx) {
                    SafeCopy(pointArray + sizeof e.playerPrevious,
                             e.playerCurrent, sizeof e.playerCurrent);
     e.playerReadable = a && b;
+    {
+        const uint32_t normState = SafeRead32(e.contextThis + 0x17c);
+        if (normState >= 0x10000) {
+            auto readFloat = [&](uint32_t offset) {
+                float value = 0.0f;
+                SafeCopy(normState + offset, &value, sizeof value);
+                return value;
+            };
+            e.postTurn = readFloat(0x38);
+            e.postDown = readFloat(0x3c);
+            e.postTilt = readFloat(0x40);
+            e.postAux = readFloat(0x44);
+            e.post48 = readFloat(0x48);
+            e.postFlags = SafeRead32(normState + 0x34) & 0xffff;
+        }
+    }
     e.frameCount = g_state ? g_state->frame_count : 0;
     DWORD written = 0;
     WriteFile(g_file, &e, sizeof e, &written, nullptr);

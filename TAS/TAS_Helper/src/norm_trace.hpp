@@ -29,6 +29,12 @@ struct Entry {
     uint32_t param4At38;
     uint32_t frameCount;
     uint32_t tickCount;
+    float preTurn;
+    float preDown;
+    float preTilt;
+    float preAux;
+    float pre48;
+    uint32_t preFlags;
 };
 #pragma pack(pop)
 
@@ -73,6 +79,12 @@ static void OnNormUpdate(SafetyHookContext& ctx) {
     e.param4At38 = e.param4 >= 0x10000 ? SafeRead32(e.param4 + 0x38) : 0;
     e.frameCount = g_state ? g_state->frame_count : 0;
     e.tickCount = g_state ? g_state->tick_count : 0;
+    e.preTurn = ReadF32(e.thisPtr + 0x38);
+    e.preDown = ReadF32(e.thisPtr + 0x3c);
+    e.preTilt = ReadF32(e.thisPtr + 0x40);
+    e.preAux = ReadF32(e.thisPtr + 0x44);
+    e.pre48 = ReadF32(e.thisPtr + 0x48);
+    e.preFlags = SafeRead32(e.thisPtr + 0x34) & 0xffff;
     DWORD written = 0;
     WriteFile(g_file, &e, sizeof e, &written, nullptr);
 }
