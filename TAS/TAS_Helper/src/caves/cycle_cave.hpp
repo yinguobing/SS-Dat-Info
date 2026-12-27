@@ -14,6 +14,7 @@
 #include "f5_restart_cave.hpp"
 #include "../fpu_safe_hook.hpp"
 #include "../crash_report.hpp"
+#include "../tick_telemetry.hpp"
 #include "tick_cave.hpp"
 
 inline TasSharedState* g_cycleCaveState = nullptr;
@@ -570,6 +571,7 @@ static void RecTick(TasSharedState* s, GameAddresses* addr, uint32_t kbobj, uint
         s->capture_ok = 0;
     }
     s->input_log[index] = mask;
+    ticktelemetry::Write(s, index, mask);
 
     StorePlayerCoords(s, index, true, hasPos, rawPos);
 
@@ -714,6 +716,8 @@ static void __declspec(noinline) CycleCave_Logic() {
 
     StepInProcessRestart(s);
 
+    if (s->mode != MODE_REC) ticktelemetry::Close();
+
     if (s->mode == MODE_OFF) return;
 
     uint32_t kbobj = GetKeyboardObject(addr);
@@ -726,6 +730,8 @@ static void __declspec(noinline) CycleCave_Logic() {
     } else if (s->mode == MODE_PLAY) {
         PlayTick(s, addr, kbobj, exe, hasPos, rawPos);
     }
+
+    if (s->mode != MODE_REC) ticktelemetry::Close();
 }
 
 static void CycleCave_Callback(SafetyHookContext&) {

@@ -85,6 +85,10 @@ When a physics change moves a trajectory, `tas_test refresh-tasrec
 <source.tasrec> <out.tasrec>` replays the recording in the live game and
 writes it back with the freshly captured coordinates.
 
+An opt-in per-tick physics-rig, animated-board, and animation-state telemetry
+sidecar can be written alongside REC without changing `.tasrec`: see
+[TELEMETRY.md](TELEMETRY.md).
+
 ## Offline inspection tools
 
 Run these from the repository root. They read files, not the live game.
