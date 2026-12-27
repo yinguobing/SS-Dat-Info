@@ -28,6 +28,12 @@ struct Entry {
     float postAux;
     float post48;
     uint32_t postFlags;
+    uint32_t currentState;
+    uint32_t fromState;
+    uint32_t toState;
+    uint32_t blendFlag;
+    float blendElapsed;
+    uint32_t flipped;
 };
 #pragma pack(pop)
 
@@ -107,6 +113,12 @@ static void OnAfterUpdate(SafetyHookContext& ctx) {
             e.postFlags = SafeRead32(normState + 0x34) & 0xffff;
         }
     }
+    e.currentState = SafeRead32(e.contextThis + 0x1b0);
+    e.fromState = SafeRead32(e.contextThis + 0x1b4);
+    e.toState = SafeRead32(e.contextThis + 0x1b8);
+    e.blendFlag = SafeRead32(e.contextThis + 0x1ac) & 0xff;
+    e.flipped = SafeRead32(e.contextThis + 0x284) & 0xff;
+    SafeCopy(e.contextThis + 0x1bc, &e.blendElapsed, sizeof e.blendElapsed);
     e.frameCount = g_state ? g_state->frame_count : 0;
     DWORD written = 0;
     WriteFile(g_file, &e, sizeof e, &written, nullptr);
