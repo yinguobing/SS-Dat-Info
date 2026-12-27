@@ -167,6 +167,10 @@ struct ControllerEntry {
     uint32_t vtable;
     uint32_t getAxes;
     float axisStep;
+    float inputAxis1;
+    float inputAxis2;
+    float accum64;
+    float accum68;
 };
 #pragma pack(pop)
 
@@ -185,6 +189,10 @@ static void OnControllerUpdate(SafetyHookContext& ctx) {
     e.vtable = SafeRead32(e.inputObject);
     e.getAxes = SafeRead32(e.vtable + 0x1c);
     SafeCopy(e.inputObject + 0x18, &e.axisStep, sizeof e.axisStep);
+    SafeCopy(e.inputObject + 0x1c, &e.inputAxis1, sizeof e.inputAxis1);
+    SafeCopy(e.inputObject + 0x20, &e.inputAxis2, sizeof e.inputAxis2);
+    SafeCopy(e.controller + 0x64, &e.accum64, sizeof e.accum64);
+    SafeCopy(e.controller + 0x68, &e.accum68, sizeof e.accum68);
     DWORD written = 0;
     WriteFile(g_ctrlFile, &e, sizeof e, &written, nullptr);
 }
