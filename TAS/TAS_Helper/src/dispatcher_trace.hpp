@@ -149,8 +149,8 @@ static void OnDownUpdate(SafetyHookContext& ctx) {
     e.speedReference = 10.0f;
     SafeCopy(e.inputPtr + 0xc, &e.inputAt0c, sizeof e.inputAt0c);
     SafeCopy(e.inputPtr + 0x14, &e.inputAt14, sizeof e.inputAt14);
-    e.inputAt10 = SafeRead32(e.inputPtr + 0x10);
-    e.param7 = a[4]; e.param8 = a[5];
+    e.inputAt10 = SafeRead32(e.inputPtr + 0x10) & 0xff;
+    e.param7 = a[5]; e.param8 = a[6];
     SafeCopy(e.thisPtr + 8, &e.downValue, sizeof e.downValue);
     e.downFlag = SafeRead32(e.thisPtr + 4) & 0xff;
     DWORD written = 0;
