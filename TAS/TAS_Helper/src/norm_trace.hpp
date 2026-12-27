@@ -3,6 +3,7 @@
 #include "log.hpp"
 #include "fpu_safe_hook.hpp"
 #include "safe_read.hpp"
+#include "shared_state.hpp"
 
 namespace normtrace {
 #pragma pack(push, 1)
@@ -26,12 +27,15 @@ struct Entry {
     uint32_t param3At10;
     float param3At14;
     uint32_t param4At38;
+    uint32_t frameCount;
+    uint32_t tickCount;
 };
 #pragma pack(pop)
 
 inline SafetyHookMid g_hook{};
 inline HANDLE g_file = INVALID_HANDLE_VALUE;
 inline uint32_t g_tick = 0;
+inline TasSharedState* g_state = nullptr;
 
 static float ReadF32(uint32_t address) {
     float value = 0.0f;
@@ -67,11 +71,13 @@ static void OnNormUpdate(SafetyHookContext& ctx) {
     e.param3At10 = e.param3 >= 0x10000 ? SafeRead32(e.param3 + 0x10) : 0;
     e.param3At14 = e.param3 >= 0x10000 ? ReadF32(e.param3 + 0x14) : 0.0f;
     e.param4At38 = e.param4 >= 0x10000 ? SafeRead32(e.param4 + 0x38) : 0;
+    e.frameCount = g_state ? g_state->frame_count : 0;
+    e.tickCount = g_state ? g_state->tick_count : 0;
     DWORD written = 0;
     WriteFile(g_file, &e, sizeof e, &written, nullptr);
 }
 
-inline bool Install(GameAddresses& addr) {
+inline bool Install(GameAddresses& addr, TasSharedState* state) {
     if (!addr.sg) return false;
     wchar_t path[1024] = {};
     if (GetEnvironmentVariableW(L"SSB_TAS_NORM_TRACE", path, 1024) == 0) return true;
@@ -87,6 +93,7 @@ inline bool Install(GameAddresses& addr) {
     WriteFile(g_file, magic, 8, &ignored, nullptr);
     WriteFile(g_file, &size, 4, &ignored, nullptr);
     g_hook = CreateMidHook<OnNormUpdate>((uint8_t*)addr.sg + 0x8AA10);
+    g_state = state;
     Log(std::format("Norm trace: entry hook {:p} = {}, record {}",
                     (void*)((uint8_t*)addr.sg + 0x8AA10), (bool)g_hook, sizeof(Entry)));
     return true;
@@ -94,6 +101,7 @@ inline bool Install(GameAddresses& addr) {
 
 inline void Uninstall() {
     g_hook = {};
+    g_state = nullptr;
     if (g_file != INVALID_HANDLE_VALUE) {
         CloseHandle(g_file);
         g_file = INVALID_HANDLE_VALUE;

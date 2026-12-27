@@ -72,7 +72,7 @@ bool run() {
 
     Log("Core hooks installed: replay capture, observer, key handler, cycle, tick, F5 restart, lifecycle");
     dispatchertrace::Install(g_addr, state);
-    normtrace::Install(g_addr);
+    normtrace::Install(g_addr, state);
 
     racetimer::Install(g_addr, state);
 
