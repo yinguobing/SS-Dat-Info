@@ -570,6 +570,10 @@ static void RecTick(TasSharedState* s, GameAddresses* addr, uint32_t kbobj, uint
         LogRing(s, LOG_ERROR, "REC could not read the keyboard observer's held keys");
         s->capture_ok = 0;
     }
+    if (index % 500 == 0) {
+        Log(std::format("REC tick={} grabObserved={} mask_before={}",
+                        index, (int)heldkeys::g_grabObserved, (int)mask));
+    }
     if (heldkeys::g_grabObserved) mask |= INPUT_GRAB;
     s->input_log[index] = mask;
     ticktelemetry::Write(s, index, mask);
