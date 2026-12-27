@@ -83,6 +83,7 @@ struct RequestEntry {
     uint32_t fromState;
     uint32_t toState;
     float blendElapsed;
+    int32_t requestAt84;
 };
 #pragma pack(pop)
 
@@ -135,6 +136,7 @@ static void OnAnimationRequest(SafetyHookContext& ctx) {
     e.request = args[1];
     e.input = args[2];
     e.desiredState = SafeRead32(e.request + 0x18);
+    e.requestAt84 = (int32_t)SafeRead32(e.request + 0x84);
     e.tumbleDirection = (int32_t)SafeRead32(e.input + 0x84);
     e.currentState = SafeRead32(e.anim + 0x1b0);
     e.fromState = SafeRead32(e.anim + 0x1b4);
