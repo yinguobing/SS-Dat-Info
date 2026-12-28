@@ -89,6 +89,16 @@ An opt-in per-tick physics-rig, animated-board, and animation-state telemetry
 sidecar can be written alongside REC without changing `.tasrec`: see
 [TELEMETRY.md](TELEMETRY.md).
 
+## Experimental state injection
+
+`TAS_Helper` can load a 320-byte physical seed into the live rig, start a fresh
+REC in the same tick, and snapshot the live rig state for controlled physics
+test runs. The three commands are experimental and are driven by the Python
+bench in the sibling `supreme-snowboarding-rs` repository; they are not yet in
+the Rust `TasCommand` enum or the UI. See [STATE_INJECTION.md](STATE_INJECTION.md)
+for the command numbers, seed layout, environment variables, defaults,
+verification results and caveats.
+
 ## Offline inspection tools
 
 Run these from the repository root. They read files, not the live game.

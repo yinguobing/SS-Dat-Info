@@ -15,6 +15,7 @@
 #include "../fpu_safe_hook.hpp"
 #include "../crash_report.hpp"
 #include "../tick_telemetry.hpp"
+#include "../state_injection.hpp"
 #include "tick_cave.hpp"
 
 inline TasSharedState* g_cycleCaveState = nullptr;
@@ -181,6 +182,8 @@ static uint8_t g_prevMask = 0;
 static uint8_t g_ownedBits = 0;
 
 static bool g_recReconcile = false;
+
+static bool g_injectionApplied = false;
 
 static uint8_t g_observedHeld[TAS_MAX_TICKS];
 static uint8_t g_observedSeen[TAS_MAX_TICKS];
@@ -430,6 +433,55 @@ static void ProcessCommand(TasSharedState* s) {
         return;
     }
     if (cmd == CMD_TEST_FAULT) return;
+
+    if (cmd == CMD_INJECT_SEED || cmd == CMD_INJECT_REC || cmd == CMD_SNAPSHOT) {
+        if (cmd == CMD_SNAPSHOT) {
+            const std::wstring path = stateinject::SnapshotPath();
+            stateinject::Seed seed{};
+            std::string error;
+            if (stateinject::WriteSnapshot(s, path, &seed, &error)) {
+                Log(std::format("Cycle cave: snapshot '{}' tick={} {}",
+                                stateinject::Narrow(path), s->recorded_count,
+                                stateinject::SeedSummary(seed)));
+                LogRing(s, LOG_INFO, "state snapshot written");
+            } else {
+                Log(std::format("Cycle cave: snapshot FAILED: {}", error));
+                LogRing(s, LOG_ERROR, "state snapshot failed");
+            }
+        } else {
+            const std::wstring path = stateinject::SeedPath();
+            stateinject::Seed seed{};
+            std::string error;
+            if (!stateinject::LoadSeed(path, seed, &error)) {
+                Log(std::format("Cycle cave: inject FAILED (seed '{}'): {}",
+                                stateinject::Narrow(path), error));
+                LogRing(s, LOG_ERROR, "state injection failed: seed load");
+            } else if (!stateinject::ApplySeed(s, seed, &error)) {
+                Log(std::format("Cycle cave: inject FAILED (apply): {}", error));
+                LogRing(s, LOG_ERROR, "state injection failed: apply");
+            } else {
+                g_injectionApplied = true;
+                Log(std::format("Cycle cave: injected state from '{}' {}",
+                                stateinject::Narrow(path), stateinject::SeedSummary(seed)));
+                if (cmd == CMD_INJECT_REC) {
+                    if (s->mode != MODE_OFF) ReleaseTasInput(s, g_cycleCaveAddr);
+                    ticktelemetry::Close();
+                    ArmRec(s);
+                    s->continue_from_frame = 0;
+                    s->cont_splice_approved = 0;
+                    s->gate_index = 0;
+                    s->capture_ok = 1;
+                    g_predictedGate = 0;
+                    s->arm_generation++;
+                    Log("Cycle cave: REC started from injected state");
+                } else {
+                    LogRing(s, LOG_INFO, "state injected");
+                }
+            }
+        }
+        InterlockedCompareExchange((volatile LONG*)&s->command, CMD_IDLE, (LONG)cmd);
+        return;
+    }
 
     const bool arm = cmd == CMD_ARM_PLAY || cmd == CMD_ARM_CONTINUE || cmd == CMD_ARM_REC;
     if (arm) {
@@ -708,8 +760,8 @@ static void __declspec(noinline) CycleCave_Logic() {
     }
 
     uint32_t rawPos[3] = {};
-    const bool hasPos = s->player_ptr &&
-                        SafeCopy(s->player_ptr + GameAddresses::PLAYER_X, rawPos, sizeof rawPos);
+    bool hasPos = s->player_ptr &&
+                  SafeCopy(s->player_ptr + GameAddresses::PLAYER_X, rawPos, sizeof rawPos);
     PublishLivePosition(s, hasPos, rawPos);
 
     StepResultsTimer(exe);
@@ -717,7 +769,14 @@ static void __declspec(noinline) CycleCave_Logic() {
     g_execMode = MODE_OFF;
     g_execTick = 0xFFFFFFFFu;
 
+    g_injectionApplied = false;
     ProcessCommand(s);
+
+    if (g_injectionApplied) {
+        hasPos = s->player_ptr &&
+                 SafeCopy(s->player_ptr + GameAddresses::PLAYER_X, rawPos, sizeof rawPos);
+        PublishLivePosition(s, hasPos, rawPos);
+    }
 
     StepInProcessRestart(s);
 

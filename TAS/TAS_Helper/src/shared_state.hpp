@@ -62,6 +62,9 @@ enum TasCommand : uint32_t {
     CMD_ARM_CONTINUE = 4,
     CMD_RESTART      = 5,
     CMD_STOP_FOR_RESTART = 9,
+    CMD_INJECT_SEED  = 10,
+    CMD_INJECT_REC   = 11,
+    CMD_SNAPSHOT     = 12,
     CMD_TEST_FAULT   = 0x7E57,
 };
 

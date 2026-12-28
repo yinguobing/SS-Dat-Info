@@ -306,6 +306,11 @@ Each tick, the cycle cave:
 (`tas_test`'s `play-pace` check confirms playback advances 100 ticks per
 second at 1x, i.e. one cycle-cave call per tick.)
 
+The cycle cave also consumes the experimental test-bench commands 10-12
+(`CMD_INJECT_SEED`, `CMD_INJECT_REC`, `CMD_SNAPSHOT`); see
+[STATE_INJECTION.md](STATE_INJECTION.md). They are deliberately not part of the
+Rust `TasCommand` enum or the UI yet, and the shared layout version is unchanged.
+
 **REC observes, PLAY writes** (`held_keys.hpp`). The race loop runs the
 observer's Update and then `Supreme::Cycle` each tick, so at the cycle cave
 the observer's held-key array is exactly what this tick's physics will read.
